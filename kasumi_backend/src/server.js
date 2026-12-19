@@ -92,6 +92,24 @@ app.use('/api', spaceadventure);
 app.use('/api', battleship);
 app.use('/api', puddel);
 
-app.listen(3000, () => {
+// Last-resort error handler. Express 5 also forwards errors thrown or rejected inside async
+// route handlers here. Log the details on the server and answer without a stack trace.
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  if (status >= 500) {
+    console.error('%s %s failed:', req.method, req.path, err);
+  }
+  res.status(status).json({ status: 'error', message: status >= 500 ? 'Internal server error' : 'Bad request' });
+});
+
+// Express 5 passes listen errors (e.g. the port is already in use) to the callback instead of throwing
+app.listen(3000, (error) => {
+  if (error) {
+    console.error('Backend server failed to start:', error);
+    process.exit(1);
+  }
   console.log('Backend server running on port 3000');
 });

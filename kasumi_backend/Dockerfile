@@ -1,5 +1,5 @@
-# Node 22 LTS, slim image for a smaller attack surface
-FROM node:22-trixie-slim
+# Node 24 LTS, slim image for a smaller attack surface
+FROM node:24-trixie-slim
 
 # Set the working directory in the container
 WORKDIR /app
@@ -7,8 +7,13 @@ WORKDIR /app
 # Copy package.json and package-lock.json
 COPY package*.json ./
 
-# Install production dependencies only, from the lockfile
-RUN npm ci --omit=dev
+# Install production dependencies only, from the lockfile. The server never runs a package
+# manager, so npm, corepack and yarn are removed from the image once the install is done.
+RUN npm ci --omit=dev \
+    && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+              /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+              /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-v* /root/.npm
 
 # Create the data directory
 RUN mkdir -p /app/data

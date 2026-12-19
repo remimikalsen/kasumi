@@ -54,7 +54,7 @@ class SoundManager {
         this.soundBuffers[name] = audioBuffer;
       }
     } catch (error) {
-      console.error(`Error loading sound ${name}:`, error);
+      console.error('Error loading sound %s:', name, error);
     }
   }
   

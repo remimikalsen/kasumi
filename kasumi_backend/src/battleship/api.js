@@ -2,7 +2,8 @@ const express = require('express');
 const db = require('../common/db');
 const { generateGameId, createEmptyBoard, validateBattleshipConfig } = require('./utils');
 const redis = require('redis');
-require('dotenv').config();
+// quiet: dotenv 17+ prints a line on every load unless told not to
+require('dotenv').config({ quiet: true });
 
 const router = express.Router();
 
@@ -28,7 +29,7 @@ async function getGame(gameId) {
 // Helper function to save game to Redis with 1 hour TTL
 async function saveGame(gameId, gameState) {
   await redisClient.set(`battleship:${gameId}`, JSON.stringify(gameState), {
-    EX: 3600 // 1 hour in seconds
+    expiration: { type: 'EX', value: 3600 } // 1 hour in seconds
   });
 }
 
@@ -92,7 +93,7 @@ db.serialize(() => {
  * @route POST /api/battleship/create_game
  */
 router.post('/battleship/create_game', async (req, res) => {
-  const { initials, mode, config } = req.body;
+  const { initials, mode, config } = req.body ?? {};
   
   // Validate player initials
   if (!initials || typeof initials !== 'string' || initials.length < 2 || initials.length > 3 || !/^[A-Za-z]{2,3}$/.test(initials)) {
@@ -164,7 +165,7 @@ router.post('/battleship/create_game', async (req, res) => {
  * @route POST /api/battleship/join_game
  */
 router.post('/battleship/join_game', async (req, res) => {
-  const { gameId, initials } = req.body;
+  const { gameId, initials } = req.body ?? {};
   
   if (!gameId || !initials) {
     return res.status(400).json({ 
@@ -220,7 +221,7 @@ router.post('/battleship/join_game', async (req, res) => {
  * @route POST /api/battleship/retreat
  */
 router.post('/battleship/retreat', async (req, res) => {
-  const { gameId, initials } = req.body;
+  const { gameId, initials } = req.body ?? {};
 
   if (!gameId || !initials) {
     return res.status(400).json({ 
@@ -292,7 +293,7 @@ router.post('/battleship/retreat', async (req, res) => {
  * @route POST /api/battleship/re_match
  */
 router.post('/battleship/re_match', async (req, res) => {
-  const { gameId, initials } = req.body;
+  const { gameId, initials } = req.body ?? {};
 
   if (!gameId) {
     return res.status(400).json({ 
@@ -386,7 +387,7 @@ router.post('/battleship/re_match', async (req, res) => {
  * @route POST /api/battleship/leave_game
  */
 router.post('/battleship/leave_game', async (req, res) => {
-  const { gameId } = req.body;
+  const { gameId } = req.body ?? {};
 
   if (!gameId) {
     return res.status(400).json({ 
@@ -419,7 +420,7 @@ router.post('/battleship/leave_game', async (req, res) => {
  * @route POST /api/battleship/place_fleet
  */
 router.post('/battleship/place_fleet', async (req, res) => {
-  const { gameId, initials, shipGrid, ships } = req.body;
+  const { gameId, initials, shipGrid, ships } = req.body ?? {};
   
   if (!gameId || !initials || !shipGrid || !ships) {
     return res.status(400).json({ 
@@ -531,7 +532,7 @@ router.post('/battleship/place_fleet', async (req, res) => {
     
     // If CPU is first to go, make its move immediately
     if (gameState.mode === 'cpu' && gameState.currentTurn === gameState.config.cpuName) {
-      setTimeout(() => makeCpuMove(gameState), 3000);
+      scheduleCpuMove(gameState, 3000);
     }
   }
   
@@ -551,7 +552,7 @@ router.post('/battleship/place_fleet', async (req, res) => {
  * @route POST /api/battleship/fire
  */
 router.post('/battleship/fire', async (req, res) => {
-  const { gameId, initials, position } = req.body;
+  const { gameId, initials, position } = req.body ?? {};
   
   if (!gameId || !initials || !position) {
     return res.status(400).json({ 
@@ -594,7 +595,16 @@ router.post('/battleship/fire', async (req, res) => {
   
   const { x, y } = position;
   const opponentBoard = gameState.playerBoards[opponent];
-  
+
+  // The target must be a cell on the board
+  const boardSize = gameState.config.boardSize;
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= boardSize || y >= boardSize) {
+    return res.status(400).json({
+      status: 'error',
+      message: 'Invalid target position'
+    });
+  }
+
   // Check if this cell has already been targeted
   if (opponentBoard.board[y][x] === 'hit' || opponentBoard.board[y][x] === 'miss') {
     return res.status(400).json({ 
@@ -693,7 +703,7 @@ router.post('/battleship/fire', async (req, res) => {
       
       // If opponent is CPU, make its move
       if (gameState.mode === 'cpu' && opponent === gameState.config.cpuName) {
-        setTimeout(() => makeCpuMove(gameState), 4000);
+        scheduleCpuMove(gameState, 4000);
       }
     } else {
       // Player gets a bonus shot
@@ -747,17 +757,25 @@ router.get('/battleship/game_state', async (req, res) => {
       // No new updates, use long polling
       // Set a timeout to check again in 5 seconds
       setTimeout(async () => {
-        const updatedGameState = await getGame(gameId);
-        if (updatedGameState) {
-          res.json({
-            gameState: sanitizeGameState(updatedGameState, initials),
-            status: 'success'
-          });
-        } else {
-          res.status(404).json({ 
-            status: 'error', 
-            message: 'Game not found' 
-          });
+        // This runs outside the request handler, so errors have to be caught here
+        try {
+          const updatedGameState = await getGame(gameId);
+          if (updatedGameState) {
+            res.json({
+              gameState: sanitizeGameState(updatedGameState, initials),
+              status: 'success'
+            });
+          } else {
+            res.status(404).json({
+              status: 'error',
+              message: 'Game not found'
+            });
+          }
+        } catch (err) {
+          console.error('Battleship game_state long poll failed:', err);
+          if (!res.headersSent) {
+            res.status(500).json({ status: 'error', message: 'Internal server error' });
+          }
         }
       }, 5000);
       return;
@@ -781,7 +799,7 @@ router.get('/battleship/game_state', async (req, res) => {
         
         // If new turn is CPU, make CPU move
         if (gameState.mode === 'cpu' && opponent === gameState.config.cpuName) {
-          setTimeout(() => makeCpuMove(gameState), 3000);
+          scheduleCpuMove(gameState, 3000);
         }
 
         // Save updated game state
@@ -803,7 +821,7 @@ router.get('/battleship/game_state', async (req, res) => {
  * @route POST /api/battleship/timeout_bonus_shot
  */
 router.post('/battleship/timeout_bonus_shot', async (req, res) => {
-  const { gameId, initials } = req.body;
+  const { gameId, initials } = req.body ?? {};
   
   if (!gameId || !initials) {
     return res.status(400).json({ 
@@ -846,7 +864,7 @@ router.post('/battleship/timeout_bonus_shot', async (req, res) => {
     
     // If new turn is CPU, make CPU move
     if (gameState.mode === 'cpu' && opponent === gameState.config.cpuName) {
-      setTimeout(() => makeCpuMove(gameState), 4000);
+      scheduleCpuMove(gameState, 4000);
     }
 
     // Save updated game state
@@ -865,7 +883,7 @@ router.post('/battleship/timeout_bonus_shot', async (req, res) => {
  * @route POST /api/battleship/submit_score
  */
 router.post('/battleship/submit_score', async (req, res) => {
-  const { gameId, initials } = req.body;
+  const { gameId, initials } = req.body ?? {};
 
   // Validate required parameters
   if (!gameId || !initials) {
@@ -967,7 +985,7 @@ router.get('/battleship/get_leaderboard', (req, res) => {
  * @route POST /api/battleship/delete_score
  */
 router.post('/battleship/delete_score', (req, res) => {
-  const { initials, win_streak } = req.body;
+  const { initials, win_streak } = req.body ?? {};
   
   // Corrected SQL syntax for DELETE query
   const stmt = db.prepare('DELETE FROM battleship_leaderboard WHERE initials = ? AND win_streak = ?');
@@ -1068,6 +1086,18 @@ function canPlaceShip(ship, x, y, orientation, board) {
   }
   
   return true;
+}
+
+/**
+ * Make a CPU move after a delay. The move runs outside any request, so a failure is caught
+ * and logged here instead of ending up as an unhandled rejection.
+ */
+function scheduleCpuMove(gameState, delay) {
+  setTimeout(() => {
+    makeCpuMove(gameState).catch((err) => {
+      console.error('Battleship CPU move failed:', err);
+    });
+  }, delay);
 }
 
 /**
@@ -1207,7 +1237,7 @@ async function makeCpuMove(gameState) {
       gameState.lastMoveTime = Date.now();
       
       // Make another move after delay
-      setTimeout(() => makeCpuMove(gameState), 3000);
+      scheduleCpuMove(gameState, 3000);
     }
   }
 

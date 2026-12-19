@@ -11,19 +11,19 @@ function runOnce(id, sql) {
   db.serialize(() => {
     db.get('SELECT id FROM migrations WHERE id = ?', [id], (err, row) => {
       if (err) {
-        console.error(`Could not check migration "${id}"`, err);
+        console.error('Could not check migration "%s"', id, err);
         return;
       }
       if (row) return;
       db.serialize(() => {
         db.run(sql, function(runErr) {
           if (runErr) {
-            console.error(`Migration "${id}" failed`, runErr);
+            console.error('Migration "%s" failed', id, runErr);
             return;
           }
           db.run('INSERT INTO migrations (id, applied_at) VALUES (?, ?)', [id, new Date().toISOString()], (insertErr) => {
             if (insertErr) {
-              console.error(`Could not record migration "${id}"`, insertErr);
+              console.error('Could not record migration "%s"', id, insertErr);
             } else {
               console.log(`Applied migration "${id}" (${this.changes} rows affected)`);
             }
