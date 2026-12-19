@@ -67,8 +67,8 @@ function validateBattleshipConfig(config) {
   
   const validatedConfig = { ...defaultBattleshipConfig };
   
-  // Validate boardSize (must be between 5 and 20)
-  if (config.boardSize && typeof config.boardSize === 'number' && 
+  // Validate boardSize (must be a whole number between 5 and 20)
+  if (Number.isInteger(config.boardSize) &&
       config.boardSize >= 5 && config.boardSize <= 20) {
     validatedConfig.boardSize = config.boardSize;
   }
@@ -88,18 +88,23 @@ function validateBattleshipConfig(config) {
   if (config.shipTypes && typeof config.shipTypes === 'object') {
     const shipTypes = {};
     let valid = false;
-    
-    // Check each ship type
+
+    // The whole fleet has to fit on the board
+    const maxSquares = validatedConfig.boardSize * validatedConfig.boardSize;
+    let totalSquares = 0;
+
+    // Check each ship type: whole numbers only, and no ship longer than the board
     for (const [type, details] of Object.entries(config.shipTypes)) {
-      if (details && typeof details === 'object' && 
-          typeof details.length === 'number' && details.length > 0 && 
-          typeof details.count === 'number' && details.count > 0 && 
+      if (details && typeof details === 'object' &&
+          Number.isInteger(details.length) && details.length > 0 && details.length <= validatedConfig.boardSize &&
+          Number.isInteger(details.count) && details.count > 0 && details.count <= maxSquares &&
           typeof details.prefix === 'string' && details.prefix.length === 1) {
         shipTypes[type] = {
           length: details.length,
           count: details.count,
           prefix: details.prefix
         };
+        totalSquares += details.length * details.count;
         valid = true;
       }
     }
@@ -120,8 +125,8 @@ function validateBattleshipConfig(config) {
       validatedConfig.cpuDifficulty = config.cpuDifficulty;
     }
 
-    // Only replace default ship types if at least one valid ship was defined
-    if (valid) {
+    // Only replace default ship types if at least one valid ship was defined and the fleet fits
+    if (valid && totalSquares <= maxSquares) {
       validatedConfig.shipTypes = shipTypes;
     }
 
