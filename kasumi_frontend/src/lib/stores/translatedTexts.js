@@ -42,7 +42,7 @@ export async function loadTexts(file) {
             return currentTexts;
         });
     } catch (error) {
-        console.error(`Error loading locale for language: ${lang}, file: ${file}`, error);
+        console.error('Error loading locale for language: %s, file: %s', lang, file, error);
         throw error;
     }
 }

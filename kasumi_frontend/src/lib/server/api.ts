@@ -62,7 +62,7 @@ export const createApiHandler = (routeName: string, handler: (event: RequestEven
             // Call the handler
             return await handler(requestEvent);
         } catch (error) {
-            console.error(`Error in ${routeName} API:`, error instanceof Error ? error.message : String(error));
+            console.error('Error in %s API:', routeName, error instanceof Error ? error.message : String(error));
             return json({ 
                 error: error instanceof Error ? error.message : 'Unknown error' 
             }, { status: 500 });
